@@ -1,0 +1,74 @@
+{
+  "id": "lx",
+  "name": "洛雪自定义音源",
+  "version": "1.2.0",
+  "main": "index.js",
+  "description": "Cloudy 洛雪 HTTP 自定义音源插件（按动态域名授权，支持脚本导入与接口测速）",
+  "author": "ysq-06",
+  "playback": "stream",
+  "color": "#0ea5e9",
+  "permissions": {
+    "network": [
+      "{setting:baseUrl}",
+      "{setting:sourceUrl}"
+    ]
+  },
+  "cloudy": {
+    "api": 1,
+    "minVersion": "1.5.5",
+    "qualities": [
+      { "id": "standard", "label": "标准 128k" },
+      { "id": "high", "label": "极高 320k" },
+      { "id": "lossless", "label": "无损 FLAC" }
+    ],
+    "services": ["files", "secrets", "emit"],
+    "extensions": {}
+  },
+  "settings": [
+    {
+      "key": "baseUrl",
+      "label": "接口地址 (BaseURL)",
+      "help": "填写兼容 LX Music OpenAPI 的服务根地址，例如 https://lx.example.com/api（保存后自动授权该域名）",
+      "type": "text"
+    },
+    {
+      "key": "apiKey",
+      "label": "接口密钥 (API Key)",
+      "help": "可选：请求头 X-Request-Key 携带的鉴权密钥",
+      "type": "password"
+    },
+    {
+      "key": "sourceUrl",
+      "label": "在线导入链接 (.js / .json URL)",
+      "help": "填写在线脚本或配置 URL 后保存即可自动拉取并提取接口地址（自动授权该链接域名）",
+      "type": "text"
+    },
+    {
+      "key": "scriptFile",
+      "label": "本地脚本 / 配置 (.js / .json)",
+      "help": "选择本地 UTF-8 .js 或 .json 文件（最大 4 MB），提取的接口地址需与上面 BaseURL 一致或填入授权域名",
+      "type": "file",
+      "accept": [".js", ".json"]
+    },
+    {
+      "key": "platform",
+      "label": "默认映射平台",
+      "help": "向洛雪服务端请求 /url/{platform}/{id}/{quality} 时使用的平台代号",
+      "type": "select",
+      "options": [
+        { "value": "tx", "label": "tx（QQ 音乐）" },
+        { "value": "wy", "label": "wy（网易云音乐）" },
+        { "value": "kg", "label": "kg（酷狗音乐）" },
+        { "value": "kw", "label": "kw（酷我/波点）" },
+        { "value": "mg", "label": "mg（咪咕音乐）" }
+      ]
+    },
+    {
+      "key": "testConnection",
+      "label": "接口连通性检查",
+      "help": "查看当前已识别的接口地址与平台配置状态",
+      "type": "action",
+      "button": "检查状态"
+    }
+  ]
+}

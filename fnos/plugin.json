@@ -1,0 +1,77 @@
+{
+  "id": "fnos",
+  "name": "飞牛音乐",
+  "version": "1.2.0",
+  "main": "index.js",
+  "description": "Cloudy 飞牛音乐 (fnOS Music) NAS 音源插件（搜索 / 播放 / 歌词 / 歌单 / 收藏）",
+  "author": "ysq-06",
+  "playback": "stream",
+  "color": "#d97706",
+  "permissions": {
+    "network": [
+      "{setting:server}"
+    ]
+  },
+  "requestHeaders": [
+    {
+      "hosts": [
+        "{setting:server}"
+      ],
+      "kinds": ["image", "audio"],
+      "headers": {
+        "Cookie": "music-token={storage:token}"
+      }
+    }
+  ],
+  "cloudy": {
+    "api": 1,
+    "minVersion": "1.5.5",
+    "qualities": [
+      { "id": "standard", "label": "标准" },
+      { "id": "high", "label": "高音质" },
+      { "id": "lossless", "label": "原音 / 无损" }
+    ],
+    "services": ["secrets", "emit"],
+    "extensions": {}
+  },
+  "settings": [
+    {
+      "key": "server",
+      "label": "NAS 服务地址",
+      "help": "填写飞牛音乐地址，例如 http://192.168.1.10:5666 或 https://nas.example.com（保存后自动授权该域名）",
+      "type": "text"
+    },
+    {
+      "key": "username",
+      "label": "用户名",
+      "help": "飞牛音乐独立账号用户名（仅用 music-token 或网页登录时可留空）",
+      "type": "text"
+    },
+    {
+      "key": "password",
+      "label": "密码",
+      "help": "飞牛音乐独立账号密码（登录时仅提交 SHA-256 摘要并保存 Token）",
+      "type": "password"
+    },
+    {
+      "key": "token",
+      "label": "music-token",
+      "help": "可选：手动填入飞牛音乐 Cookie 中的 music-token 值",
+      "type": "password"
+    },
+    {
+      "key": "testConnection",
+      "label": "连接测试",
+      "help": "校验 NAS 服务地址与当前登录态是否可用",
+      "type": "action",
+      "button": "测试连接"
+    },
+    {
+      "key": "checkStatus",
+      "label": "登录状态诊断",
+      "help": "查看当前服务地址、登录账号与最近一次登录结果",
+      "type": "action",
+      "button": "检查状态"
+    }
+  ]
+}

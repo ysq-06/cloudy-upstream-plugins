@@ -1,0 +1,65 @@
+{
+  "id": "kugou",
+  "name": "酷狗音乐",
+  "version": "1.2.0",
+  "main": "index.js",
+  "description": "Cloudy 酷狗音乐音源插件（搜索 / 播放 / 歌词 / 扫码登录）",
+  "author": "ysq-06",
+  "playback": "stream",
+  "color": "#2b7de9",
+  "permissions": {
+    "network": [
+      "*.kugou.com"
+    ]
+  },
+  "requestHeaders": [
+    {
+      "hosts": [
+        "*.kugou.com"
+      ],
+      "kinds": ["image", "audio"],
+      "headers": {
+        "User-Agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "Referer": "https://www.kugou.com/"
+      }
+    }
+  ],
+  "cloudy": {
+    "api": 1,
+    "minVersion": "1.5.5",
+    "qualities": [
+      { "id": "standard", "label": "标准 128k" },
+      { "id": "high", "label": "极高 320k" },
+      { "id": "lossless", "label": "无损 FLAC" }
+    ],
+    "services": ["secrets", "emit"],
+    "extensions": {}
+  },
+  "settings": [
+    {
+      "key": "token",
+      "label": "酷狗 Token",
+      "help": "可选：填入酷狗客户端或概念版登录 Token（扫码登录自动保存）",
+      "type": "password"
+    },
+    {
+      "key": "userid",
+      "label": "酷狗 UserID",
+      "help": "可选：配合 Token 使用的数字 UserID（扫码登录自动填充）",
+      "type": "text"
+    },
+    {
+      "key": "dfid",
+      "label": "设备标识 DFID",
+      "help": "可选：留空则使用兼容默认值",
+      "type": "text"
+    },
+    {
+      "key": "checkStatus",
+      "label": "登录状态诊断",
+      "help": "查看当前账号、Token / UserID 与最近一次登录结果",
+      "type": "action",
+      "button": "检查状态"
+    }
+  ]
+}

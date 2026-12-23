@@ -1,0 +1,73 @@
+{
+  "id": "qq",
+  "name": "QQ 音乐",
+  "version": "1.2.0",
+  "main": "index.js",
+  "description": "Cloudy QQ 音乐音源插件（搜索 / 播放 / 歌词 / 歌单 / 搜索建议）",
+  "author": "ysq-06",
+  "playback": "stream",
+  "color": "#1db954",
+  "permissions": {
+    "network": [
+      "u.y.qq.com",
+      "u6.y.qq.com",
+      "c.y.qq.com",
+      "y.qq.com",
+      "y.gtimg.cn",
+      "*.stream.qqmusic.qq.com",
+      "*.tc.qq.com",
+      "open.weixin.qq.com",
+      "lp.open.weixin.qq.com",
+      "xui.ptlogin2.qq.com",
+      "ssl.ptlogin2.graph.qq.com",
+      "graph.qq.com"
+    ]
+  },
+  "requestHeaders": [
+    {
+      "hosts": [
+        "y.gtimg.cn",
+        "*.stream.qqmusic.qq.com",
+        "*.tc.qq.com"
+      ],
+      "kinds": ["image", "audio"],
+      "headers": {
+        "Referer": "https://y.qq.com/",
+        "Origin": "https://y.qq.com",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+      }
+    }
+  ],
+  "cloudy": {
+    "api": 1,
+    "minVersion": "1.5.5",
+    "signInMethods": [
+      { "id": "qq", "label": "QQ" },
+      { "id": "wechat", "label": "微信" },
+      { "id": "web", "label": "网页" }
+    ],
+    "qualities": [
+      { "id": "standard", "label": "标准 128k" },
+      { "id": "high", "label": "极高 320k" },
+      { "id": "lossless", "label": "无损 FLAC" },
+      { "id": "hires", "label": "Hi-Res" }
+    ],
+    "services": ["secrets", "emit"],
+    "extensions": {}
+  },
+  "settings": [
+    {
+      "key": "cookie",
+      "label": "QQ 音乐 Cookie",
+      "help": "可选：填入含 uin 与 qqmusic_key 的 Cookie，仅保存在系统凭据中",
+      "type": "password"
+    },
+    {
+      "key": "checkStatus",
+      "label": "登录状态诊断",
+      "help": "查看当前账号、Cookie 完整性与最近一次登录结果",
+      "type": "action",
+      "button": "检查状态"
+    }
+  ]
+}

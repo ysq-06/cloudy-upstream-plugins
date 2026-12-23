@@ -1,0 +1,55 @@
+{
+  "id": "bodian",
+  "name": "波点音乐",
+  "version": "1.2.0",
+  "main": "index.js",
+  "description": "Cloudy 波点音乐音源插件（搜索 / 播放 / 歌词 / 扫码登录）",
+  "author": "ysq-06",
+  "playback": "stream",
+  "color": "#475569",
+  "permissions": {
+    "network": [
+      "*.kuwo.cn"
+    ]
+  },
+  "requestHeaders": [
+    {
+      "hosts": [
+        "*.kuwo.cn"
+      ],
+      "kinds": ["image", "audio"],
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36",
+        "plat": "ar",
+        "channel": "xiaomi",
+        "ver": "4.2.5"
+      }
+    }
+  ],
+  "cloudy": {
+    "api": 1,
+    "minVersion": "1.5.5",
+    "qualities": [
+      { "id": "standard", "label": "标准 128k" },
+      { "id": "high", "label": "极高 320k" },
+      { "id": "lossless", "label": "无损 FLAC" }
+    ],
+    "services": ["secrets", "emit"],
+    "extensions": {}
+  },
+  "settings": [
+    {
+      "key": "cookie",
+      "label": "波点音乐 Cookie",
+      "help": "可选：填入波点/酷我鉴权 Cookie（更新时会覆盖旧的扫码会话）",
+      "type": "password"
+    },
+    {
+      "key": "checkStatus",
+      "label": "登录状态诊断",
+      "help": "查看当前账号、UID / Cookie 与最近一次登录结果",
+      "type": "action",
+      "button": "检查状态"
+    }
+  ]
+}

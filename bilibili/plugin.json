@@ -1,0 +1,61 @@
+{
+  "id": "bilibili",
+  "name": "哔哩哔哩音乐",
+  "version": "1.2.0",
+  "main": "index.js",
+  "description": "Cloudy 哔哩哔哩音源插件（WBI 搜索 / 音轨播放 / CC 字幕歌词）",
+  "author": "ysq-06",
+  "playback": "stream",
+  "color": "#fb7299",
+  "permissions": {
+    "network": [
+      "api.bilibili.com",
+      "passport.bilibili.com",
+      "www.bilibili.com",
+      "*.hdslb.com",
+      "*.bilivideo.com",
+      "*.bilivideo.cn"
+    ]
+  },
+  "requestHeaders": [
+    {
+      "hosts": [
+        "*.bilivideo.com",
+        "*.bilivideo.cn",
+        "*.hdslb.com"
+      ],
+      "kinds": ["image", "audio"],
+      "headers": {
+        "Referer": "https://www.bilibili.com/",
+        "Origin": "https://www.bilibili.com",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+      }
+    }
+  ],
+  "cloudy": {
+    "api": 1,
+    "minVersion": "1.5.5",
+    "qualities": [
+      { "id": "standard", "label": "标准 64K" },
+      { "id": "high", "label": "高品 192K" },
+      { "id": "lossless", "label": "Hi-Res / 无损" }
+    ],
+    "services": ["secrets", "emit"],
+    "extensions": {}
+  },
+  "settings": [
+    {
+      "key": "cookie",
+      "label": "B 站 Cookie（含 SESSDATA）",
+      "help": "可选：填入含 SESSDATA 的 B 站 Cookie，解锁更高音质与账号状态",
+      "type": "password"
+    },
+    {
+      "key": "checkStatus",
+      "label": "登录状态诊断",
+      "help": "校验当前 B 站登录态与账号信息",
+      "type": "action",
+      "button": "检查状态"
+    }
+  ]
+}

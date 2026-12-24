@@ -1,7 +1,7 @@
 {
   "id": "qq",
   "name": "QQ 音乐",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "main": "index.js",
   "description": "Cloudy QQ 音乐音源插件（搜索 / 播放 / 歌词 / 歌单 / 搜索建议）",
   "author": "ysq-06",

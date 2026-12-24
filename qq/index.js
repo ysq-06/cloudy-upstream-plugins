@@ -2,7 +2,7 @@
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const MUSICU_URL = "https://u.y.qq.com/cgi-bin/musicu.fcg";
-const STREAM_URL = "https://u6.y.qq.com/cgi-bin/musics.fcg";
+const STREAM_URL = "https://u.y.qq.com/cgi-bin/musicu.fcg";
 const LYRIC_URL = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg";
 const DISS_URL = "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_bydissid.fcg";
 const PROFILE_URL = "https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg";

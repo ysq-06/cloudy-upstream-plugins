@@ -1,7 +1,7 @@
 {
   "id": "qq",
   "name": "QQ 音乐",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "main": "index.js",
   "description": "Cloudy QQ 音乐音源插件（搜索 / 播放 / 歌词 / 歌单 / 搜索建议）",
   "author": "ysq-06",
@@ -14,6 +14,9 @@
       "c.y.qq.com",
       "y.qq.com",
       "y.gtimg.cn",
+      "qpic.y.qq.com",
+      "p.qpic.cn",
+      "*.qlogo.cn",
       "*.stream.qqmusic.qq.com",
       "*.tc.qq.com",
       "open.weixin.qq.com",
@@ -36,6 +39,18 @@
         "Origin": "https://y.qq.com",
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
       }
+    },
+    {
+      "hosts": [
+        "qpic.y.qq.com",
+        "p.qpic.cn",
+        "*.qlogo.cn"
+      ],
+      "kinds": ["image"],
+      "headers": {
+        "Referer": "https://y.qq.com/",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+      }
     }
   ],
   "cloudy": {
@@ -49,8 +64,8 @@
     "qualities": [
       { "id": "standard", "label": "标准 128k" },
       { "id": "high", "label": "极高 320k" },
-      { "id": "lossless", "label": "无损 FLAC" },
-      { "id": "hires", "label": "Hi-Res" }
+      { "id": "lossless", "label": "无损 FLAC", "needs": { "label": "VIP", "name": "绿钻豪华版", "color": "#1db954" } },
+      { "id": "hires", "label": "Hi-Res", "needs": { "label": "VIP", "name": "绿钻豪华版", "color": "#1db954" } }
     ],
     "services": ["secrets", "emit"],
     "extensions": {}

@@ -1,4 +1,4 @@
-// Cloudy 1.5.5 upstream-compatible Bilibili Music plugin
+// Cloudy upstream-compatible Bilibili Music plugin (v1.3.0)
 
 const BILI_API = "https://api.bilibili.com";
 const PASSPORT_API = "https://passport.bilibili.com";
@@ -8,6 +8,23 @@ function emitAccountChanged() {
   if (host.emit && typeof host.emit === "function") {
     try { host.emit("accountChanged", null); } catch (_) {}
   }
+}
+
+function fail(code, message) {
+  const err = new Error(message);
+  if (code) err.code = code;
+  return err;
+}
+
+function extractHost(rawUrl) {
+  const m = String(rawUrl || "").trim().match(/^https?:\/\/([^/:?#]+)/i);
+  return m && m[1] ? m[1].toLowerCase() : "";
+}
+
+function withSizeSentinel(url) {
+  const u = String(url || "").trim();
+  if (!u || /\{size\}|%7bsize%7d/i.test(u)) return u;
+  return u + (u.indexOf("?") >= 0 ? "&_={size}" : "?_={size}");
 }
 
 function sleep(ms, signal) {
@@ -56,12 +73,25 @@ function parseDurationToMs(raw) {
   return 0;
 }
 
-function normalizeImageUrl(raw) {
+function normalizeWebUrl(raw) {
   if (!raw) return "";
   let s = String(raw).trim();
-  if (s.startsWith("//")) return "https:" + s;
-  if (s.startsWith("http://")) return "https://" + s.slice(7);
+  if (s.startsWith("//")) s = "https:" + s;
+  if (/^http:\/\//i.test(s)) s = "https://" + s.slice(7);
+  if (!/^https?:\/\//i.test(s)) return "";
   return s;
+}
+
+function normalizeImageUrl(raw) {
+  let u = normalizeWebUrl(raw);
+  if (!u) return "";
+  u = u.replace(/%7bsize%7d|\{SIZE\}/gi, "{size}");
+  if (u.indexOf("{size}") >= 0) return u;
+  if (/^https:\/\/[^/?#]*hdslb\.com\/bfs\//i.test(u) && u.indexOf("?") < 0 && u.indexOf("#") < 0) {
+    const base = u.replace(/@[^/]*$/i, "");
+    return base + "@{size}w_{size}h_1c.jpg";
+  }
+  return withSizeSentinel(u);
 }
 
 function toQuery(params) {
@@ -251,8 +281,15 @@ async function biliGet(path, params, useWbi, signal) {
       headers: buildHeaders(effectiveCookie),
       signal
     });
+    if (res.status === 412) {
+      throw fail("rateLimited", "B 站请求被风控限流 (HTTP 412)，请稍后重试或配置 Cookie");
+    }
     if (!res.ok) throw new Error("B 站接口 HTTP " + res.status);
-    return await res.json();
+    const retryParsed = await res.json();
+    if (retryParsed && (Number(retryParsed.code) === -352 || Number(retryParsed.code) === -412)) {
+      throw fail("rateLimited", "B 站请求被风控限流 (" + retryParsed.code + ")，请稍后重试或配置 Cookie");
+    }
+    return retryParsed;
   }
   if (!res.ok) throw new Error("B 站接口 HTTP " + res.status);
   return parsed;
@@ -267,13 +304,15 @@ function parseTrackId(id) {
   return { bvid: raw, cid: "" };
 }
 
-export async function account() {
+export async function account(arg) {
+  const signal = arg && arg.signal;
   const cookie = await getCookie();
   if (!cookie) return null;
   try {
     const res = await fetch(BILI_API + "/x/web-interface/nav", {
       method: "GET",
-      headers: buildHeaders(cookie)
+      headers: buildHeaders(cookie),
+      signal
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -336,7 +375,9 @@ export async function signIn(arg) {
   if (!key || !url) {
     throw new Error("B 站接口未返回有效二维码");
   }
-  host.signInPrompt({ qr: String(url), text: "请使用哔哩哔哩 App 扫码登录" });
+  if (!(signal && signal.aborted)) {
+    host.signInPrompt({ qr: String(url), text: "请使用哔哩哔哩 App 扫码登录" });
+  }
 
   for (let i = 0; i < 90; i++) {
     await sleep(2000, signal);
@@ -365,7 +406,9 @@ export async function signIn(arg) {
       throw new Error("B 站二维码已过期，请刷新重试");
     }
     if (code === 86090) {
-      host.signInPrompt({ scanned: true, name: "已扫码，请在手机确认" });
+      if (!(signal && signal.aborted)) {
+        host.signInPrompt({ scanned: true, name: "已扫码，请在手机确认" });
+      }
       continue;
     }
     if (code === 0) {
@@ -380,7 +423,7 @@ export async function signIn(arg) {
         throw new Error("登录成功但未解析到 B 站凭据，请重扫码或手动填 SESSDATA");
       }
       await saveBiliCookie(cookieStr);
-      const acct = await account();
+      const acct = await account({ signal });
       return acct || { id: "bili", name: "B 站已登录" };
     }
   }
@@ -397,43 +440,22 @@ export async function signOut() {
   emitAccountChanged();
 }
 
-export async function action({ key }) {
+export async function action({ key, signal }) {
   if (key === "checkStatus") {
     const cookie = await getCookie();
     if (!cookie) {
       return "当前未登录，可点击上方「登录」或填写含 SESSDATA 的 Cookie";
     }
-    const acct = await account();
+    const acct = await account({ signal });
     if (acct) {
       return "已登录：" + acct.name + "（UID: " + acct.id + "）";
     }
     return "已填写 Cookie，但校验未通过（可能已过期）";
   }
-  if (key === "clearLogin") {
-    await signOut();
-    return "已退出登录并清除 B 站 Cookie";
-  }
   return "";
 }
 
 export async function setSetting({ key, value }) {
-  if (key === "webLogin") {
-    if (String(value) === "true") {
-      const res = await host.webSignIn({
-        url: "https://passport.bilibili.com/login",
-        cookiesOf: "https://api.bilibili.com/",
-        until: ["SESSDATA"],
-        userAgent: UA
-      });
-      if (!res || !res.cookie) {
-        throw new Error("未获取到 B 站登录 Cookie");
-      }
-      await saveBiliCookie(res.cookie);
-    } else {
-      await signOut();
-    }
-    return;
-  }
   if (key === "cookie") {
     const val = String(value || "").trim();
     if (val) {
@@ -495,10 +517,41 @@ async function resolveCid(bvid, cid, signal) {
   return String(resolved);
 }
 
-export async function stream({ id, quality, signal }) {
+export async function stream({ id, quality, avoid, signal }) {
   const parsed = parseTrackId(id);
-  if (!parsed.bvid) throw new Error("缺少 B 站 bvid");
+  if (!parsed.bvid) throw fail("noStream", "缺少 B 站 bvid");
   const cid = await resolveCid(parsed.bvid, parsed.cid, signal);
+  const avoided = {};
+  if (Array.isArray(avoid)) {
+    for (let i = 0; i < avoid.length; i++) {
+      const h = String(avoid[i] || "").trim().toLowerCase();
+      if (h) avoided[h] = true;
+    }
+  }
+  const pickUrl = (urls) => {
+    const preferred = [];
+    const fallback = [];
+    for (let i = 0; i < urls.length; i++) {
+      const u = String(urls[i] || "").trim();
+      if (!u || !/^https?:\/\//i.test(u)) continue;
+      const h = extractHost(u);
+      if (h && avoided[h]) fallback.push(u);
+      else preferred.push(u);
+    }
+    return preferred[0] || fallback[0] || "";
+  };
+  const collectUrls = (item) => {
+    if (!item) return [];
+    const list = [];
+    if (item.baseUrl) list.push(item.baseUrl);
+    if (item.base_url) list.push(item.base_url);
+    if (item.url) list.push(item.url);
+    const backups = item.backupUrl || item.backup_url;
+    if (Array.isArray(backups)) {
+      for (let i = 0; i < backups.length; i++) list.push(backups[i]);
+    }
+    return list;
+  };
 
   const targetQ = String(quality || "high").toLowerCase();
 
@@ -516,13 +569,14 @@ export async function stream({ id, quality, signal }) {
     : [];
   const flacAudio = data && data.data && data.data.dash && data.data.dash.flac && data.data.dash.flac.audio;
   const candidates = [];
-  if (flacAudio && (flacAudio.baseUrl || flacAudio.base_url)) {
-    candidates.push({ url: flacAudio.baseUrl || flacAudio.base_url, id: Number(flacAudio.id || 30251), type: "flac", q: "lossless" });
+  if (flacAudio) {
+    const u = pickUrl(collectUrls(flacAudio));
+    if (u) candidates.push({ url: u, id: Number(flacAudio.id || 30251), type: "flac", q: "lossless" });
   }
   const sortedDash = dashAudio.slice().sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
   for (let i = 0; i < sortedDash.length; i++) {
     const a = sortedDash[i];
-    const u = a && (a.baseUrl || a.base_url);
+    const u = pickUrl(collectUrls(a));
     if (!u) continue;
     const aid = Number(a.id || 0);
     candidates.push({
@@ -551,15 +605,16 @@ export async function stream({ id, quality, signal }) {
     };
   }
   const durl = data && data.data && Array.isArray(data.data.durl) && data.data.durl[0];
-  if (durl && durl.url) {
+  const durlPicked = pickUrl(collectUrls(durl));
+  if (durlPicked) {
     return {
-      url: String(durl.url),
+      url: durlPicked,
       type: "m4a",
       quality: "standard",
       headers: { "Referer": "https://www.bilibili.com/", "User-Agent": UA }
     };
   }
-  throw new Error("未获取到 B 站可播放音频流");
+  throw fail("noStream", "未获取到 B 站可播放音频流");
 }
 
 function fmtLrcTime(sec) {
@@ -583,7 +638,7 @@ export async function lyrics({ id, signal }) {
       : [];
     const sub = subs.find((x) => x && x.subtitle_url);
     if (!sub) return { lrc: "", translation: "" };
-    const subRes = await fetch(normalizeImageUrl(sub.subtitle_url), {
+    const subRes = await fetch(normalizeWebUrl(sub.subtitle_url), {
       method: "GET",
       headers: buildHeaders(""),
       signal

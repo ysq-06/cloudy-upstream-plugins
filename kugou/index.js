@@ -1,4 +1,4 @@
-// Cloudy 1.5.5 upstream-compatible Kugou Music plugin
+// Cloudy upstream-compatible Kugou Music plugin (v1.3.0)
 
 const GATEWAY = "https://gateway.kugou.com";
 const LOGIN_ORIGIN = "https://login-user.kugou.com";
@@ -17,6 +17,23 @@ function emitAccountChanged() {
   if (host.emit && typeof host.emit === "function") {
     try { host.emit("accountChanged", null); } catch (_) {}
   }
+}
+
+function fail(code, message) {
+  const err = new Error(message);
+  if (code) err.code = code;
+  return err;
+}
+
+function extractHost(rawUrl) {
+  const m = String(rawUrl || "").trim().match(/^https?:\/\/([^/:?#]+)/i);
+  return m && m[1] ? m[1].toLowerCase() : "";
+}
+
+function withSizeSentinel(url) {
+  const u = String(url || "").trim();
+  if (!u || /\{size\}|%7bsize%7d/i.test(u)) return u;
+  return u + (u.indexOf("?") >= 0 ? "&_={size}" : "?_={size}");
 }
 
 function sleep(ms, signal) {
@@ -233,8 +250,17 @@ async function requestGateway(path, extraParams, auth, signal, extraHeaders, cli
 }
 
 function normalizeImageUrl(raw) {
-  if (!raw) return "";
-  return String(raw).replace(/\{size\}/gi, "400").replace(/^http:\/\//, "https://");
+  let u = String(raw || "").trim();
+  if (!u) return "";
+  if (u.startsWith("//")) u = "https:" + u;
+  if (/^http:\/\//i.test(u)) u = "https://" + u.slice(7);
+  if (!/^https?:\/\//i.test(u)) return "";
+  u = u.replace(/%7bsize%7d|\{SIZE\}/gi, "{size}");
+  if (u.indexOf("{size}") >= 0) return u;
+  if (/\/stdmusic\/\d+\//i.test(u)) {
+    return u.replace(/\/stdmusic\/\d+\//i, "/stdmusic/{size}/");
+  }
+  return withSizeSentinel(u);
 }
 
 function mapSong(item) {
@@ -252,6 +278,7 @@ function mapSong(item) {
     : [];
   const durationSec = Number(item.Duration || item.duration || 0);
   const trackId = [primaryHash, albumId || "0", hqHash, sqHash].join(":");
+  const coverRaw = item.Image || item.album_img || (item.trans_param && item.trans_param.union_cover) || "";
   return {
     id: trackId,
     name: title || "未知曲目",
@@ -259,7 +286,7 @@ function mapSong(item) {
     album: {
       id: albumId || undefined,
       name: String(item.AlbumName || "").replace(/<[^>]+>/g, ""),
-      imageUrl: normalizeImageUrl(item.Image || item.album_img || "")
+      imageUrl: normalizeImageUrl(coverRaw)
     },
     duration: durationSec > 0 ? Math.round(durationSec * 1000) : 0
   };
@@ -324,7 +351,9 @@ export async function signIn(arg) {
     throw new Error("酷狗接口未返回登录二维码");
   }
   const qrUrl = "https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=" + encodeURIComponent(String(key));
-  host.signInPrompt({ qr: qrUrl, text: "请使用酷狗音乐 App 扫码登录" });
+  if (!(signal && signal.aborted)) {
+    host.signInPrompt({ qr: qrUrl, text: "请使用酷狗音乐 App 扫码登录" });
+  }
 
   for (let i = 0; i < 90; i++) {
     await sleep(1500, signal);
@@ -357,11 +386,13 @@ export async function signIn(arg) {
       throw new Error("酷狗登录二维码已过期，请刷新重试");
     }
     if (st === 2) {
-      host.signInPrompt({
-        scanned: true,
-        name: String(data.nickname || "已扫码"),
-        avatar: normalizeImageUrl(data.pic || "")
-      });
+      if (!(signal && signal.aborted)) {
+        host.signInPrompt({
+          scanned: true,
+          name: String(data.nickname || "已扫码"),
+          avatar: normalizeImageUrl(data.pic || "")
+        });
+      }
       continue;
     }
     if (st === 4 && data.userid && data.token) {
@@ -434,9 +465,9 @@ export async function signOut() {
   emitAccountChanged();
 }
 
-export async function action({ key }) {
+export async function action({ key, signal }) {
   if (key === "checkStatus") {
-    const acct = await account();
+    const acct = await account({ signal });
     const auth = await getAuthConfig();
     const status = await getLoginStatus();
     if (acct) {
@@ -447,27 +478,11 @@ export async function action({ key }) {
     }
     return "当前未登录" + (status ? " · " + status : "，可点击上方「登录」或填写 Token");
   }
-  if (key === "clearLogin") {
-    await signOut();
-    return "已退出登录并清除酷狗音乐凭据";
-  }
   return "";
 }
 
 export async function setSetting({ key, value }) {
   if (key === "checkStatus") {
-    return;
-  }
-  if (key === "clearLogin") {
-    await signOut();
-    return;
-  }
-  if (key === "webLogin") {
-    if (String(value) === "true") {
-      await webLoginFlow();
-    } else {
-      await signOut();
-    }
     return;
   }
   if (key === "token") {
@@ -538,9 +553,16 @@ export async function search({ query, kind, limit, offset, signal }) {
   };
 }
 
-export async function stream({ id, quality, signal }) {
+export async function stream({ id, quality, avoid, signal }) {
   const { hash, albumId, hqHash, sqHash } = parseTrackId(id);
-  if (!hash) throw new Error("缺少酷狗歌曲 Hash");
+  if (!hash) throw fail("noStream", "缺少酷狗歌曲 Hash");
+  const avoided = {};
+  if (Array.isArray(avoid)) {
+    for (let i = 0; i < avoid.length; i++) {
+      const h = String(avoid[i] || "").trim().toLowerCase();
+      if (h) avoided[h] = true;
+    }
+  }
   const targetQ = String(quality || "high").toLowerCase();
   const specs = [];
   if (targetQ === "lossless" || targetQ === "hires") {
@@ -584,8 +606,17 @@ export async function stream({ id, quality, signal }) {
       "kg-thash": "5d816a0"
     }, STREAM_CLIENT_VER);
 
-    const urls = res && Array.isArray(res.url) ? res.url : [];
-    const picked = urls.find((u) => typeof u === "string" && u.startsWith("http"));
+    const rawUrls = res && Array.isArray(res.url) ? res.url : [];
+    const preferred = [];
+    const fallback = [];
+    for (let j = 0; j < rawUrls.length; j++) {
+      const u = rawUrls[j];
+      if (typeof u !== "string" || !/^https?:\/\//i.test(u)) continue;
+      const h = extractHost(u);
+      if (h && avoided[h]) fallback.push(u);
+      else preferred.push(u);
+    }
+    const picked = preferred[0] || fallback[0];
     if (picked) {
       const isFlac = spec.q === "flac" || picked.indexOf(".flac") >= 0;
       return {
@@ -596,7 +627,7 @@ export async function stream({ id, quality, signal }) {
       };
     }
   }
-  throw new Error("酷狗未返回可播放流 URL（版权限制或需要有效会员 Token）");
+  throw fail("noStream", "酷狗未返回可播放流 URL（版权限制或需要有效会员 Token）");
 }
 
 export async function lyrics({ id, signal }) {

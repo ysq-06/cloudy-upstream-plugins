@@ -1,5 +1,44 @@
-// Cloudy upstream-compatible LX Custom HTTP Source plugin (v1.2.0)
+// Cloudy upstream-compatible LX Custom HTTP Source plugin (v1.3.0)
 // Follows nya-owo/cloudy docs/plugins.zh-CN.md (api: 1, dynamic {setting:key} hosts, file + action).
+
+function fail(code, message) {
+  const err = new Error(message);
+  if (code) err.code = code;
+  return err;
+}
+
+function emitAccountChanged() {
+  if (host.emit && typeof host.emit === "function") {
+    try { host.emit("accountChanged", null); } catch (_) {}
+  }
+}
+
+function extractHost(rawUrl) {
+  const m = String(rawUrl || "").trim().match(/^https?:\/\/([^/:?#]+)/i);
+  return m && m[1] ? m[1].toLowerCase() : "";
+}
+
+function withSizeSentinel(url) {
+  const u = String(url || "").trim();
+  if (!u || /\{size\}|%7bsize%7d/i.test(u)) return u;
+  return u + (u.indexOf("?") >= 0 ? "&_={size}" : "?_={size}");
+}
+
+function normalizeCoverUrl(raw) {
+  let u = String(raw || "").trim();
+  if (!u) return "";
+  if (u.startsWith("//")) u = "https:" + u;
+  if (!/^https?:\/\//i.test(u)) return "";
+  u = u.replace(/%7bsize%7d|\{SIZE\}/gi, "{size}");
+  if (/^http:\/\/[^/?#]*(?:kugou\.com|126\.net|gtimg\.cn|y\.qq\.com|qpic\.cn|kuwo\.cn|hdslb\.com|biliimg\.com|qlogo\.cn)(?:[/:?#]|$)/i.test(u)) {
+    u = "https://" + u.slice(7);
+  }
+  if (u.indexOf("{size}") >= 0) return u;
+  if (/^https?:\/\/[^/?#]*music\.126\.net\//i.test(u) && u.indexOf("?") < 0 && u.indexOf("#") < 0) {
+    return u + "?param={size}y{size}";
+  }
+  return withSizeSentinel(u);
+}
 
 function qualityToLX(q) {
   const norm = String(q || "").toLowerCase();
@@ -269,11 +308,12 @@ export async function account() {
 export async function signIn() {
   const cfg = await getConfig();
   if (cfg.endpoints.length === 0) {
-    throw new Error("请先在「插件设置」或「音源管理」导入洛雪 .js / .json 文件，或填写 BaseURL");
+    throw fail("setup", "请先在「插件设置」或「音源管理」导入洛雪 .js / .json 文件，或填写 BaseURL");
   }
   if (host.storage && typeof host.storage.remove === "function") {
     try { await host.storage.remove("lx_signed_out"); } catch (_) {}
   }
+  emitAccountChanged();
   return {
     id: "lx-" + cfg.platform,
     name: cfg.displayName
@@ -287,6 +327,7 @@ export async function signOut() {
   if (host.storage && typeof host.storage.set === "function") {
     try { await host.storage.set("lx_signed_out", true); } catch (_) {}
   }
+  emitAccountChanged();
 }
 
 async function saveImported(parsed) {
@@ -332,13 +373,19 @@ export async function action({ key, signal }) {
 
 export async function setSetting({ key, value, file }) {
   const val = String(value || "").trim();
+  if (key === "baseUrl" || key === "apiKey" || key === "platform") {
+    emitAccountChanged();
+    return;
+  }
   if (key === "sourceUrl") {
     if (!val) {
       await clearImported();
+      emitAccountChanged();
       return;
     }
     const parsed = await fetchSourceUrl(val);
     if (parsed) await saveImported(parsed);
+    emitAccountChanged();
     return;
   }
   if (key === "scriptFile") {
@@ -348,15 +395,18 @@ export async function setSetting({ key, value, file }) {
         throw new Error("未能从所选文件识别出有效接口地址 (BaseURL)，请检查脚本或直接填写 BaseURL");
       }
       await saveImported(parsed);
+      emitAccountChanged();
       return;
     }
     if (!val) {
       await clearImported();
+      emitAccountChanged();
       return;
     }
     if (val.startsWith("http://") || val.startsWith("https://")) {
       const parsed = await fetchSourceUrl(val);
       if (parsed) await saveImported(parsed);
+      emitAccountChanged();
       return;
     }
     const parsed = parseImportedScriptFile(val);
@@ -364,6 +414,7 @@ export async function setSetting({ key, value, file }) {
       throw new Error("未能从导入内容识别出有效接口地址 (BaseURL)，请检查脚本或直接填写 BaseURL");
     }
     await saveImported(parsed);
+    emitAccountChanged();
   }
 }
 
@@ -410,7 +461,7 @@ export async function search({ query, kind, limit, offset, signal }) {
           artists,
           album: {
             name: String(item.albumName || item.album || ""),
-            imageUrl: String(item.img || item.pic || "")
+            imageUrl: normalizeCoverUrl(item.img || item.pic || item.cover || item.albumPic || "")
           },
           duration: dur > 1000 ? dur : dur * 1000
         });
@@ -426,17 +477,25 @@ export async function search({ query, kind, limit, offset, signal }) {
   return { tracks: [], total: 0, more: false };
 }
 
-export async function stream({ id, quality, signal }) {
+export async function stream({ id, quality, avoid, signal }) {
   const cfg = await getConfig();
   if (cfg.endpoints.length === 0) {
-    throw new Error("请先在音源管理导入洛雪 .js / .json 文件或配置接口地址 (BaseURL)");
+    throw fail("setup", "请先在音源管理导入洛雪 .js / .json 文件或配置接口地址 (BaseURL)");
   }
   const songId = String(id || "").trim();
-  if (!songId) throw new Error("缺少歌曲 ID");
+  if (!songId) throw fail("noStream", "缺少歌曲 ID");
+  const avoided = {};
+  if (Array.isArray(avoid)) {
+    for (let i = 0; i < avoid.length; i++) {
+      const h = String(avoid[i] || "").trim().toLowerCase();
+      if (h) avoided[h] = true;
+    }
+  }
 
   const reqQ = quality || "high";
   const lxQ = qualityToLX(reqQ);
   let lastErr = "洛雪接口未返回有效音频 URL";
+  let avoidedCandidate = null;
 
   for (let i = 0; i < cfg.endpoints.length; i++) {
     const ep = cfg.endpoints[i];
@@ -464,14 +523,20 @@ export async function stream({ id, quality, signal }) {
       const playUrl = typeof data === "string"
         ? data
         : (data && (data.url || (data.data && typeof data.data === "string" ? data.data : data.data && data.data.url)));
-      if (playUrl && String(playUrl).startsWith("http")) {
+      if (playUrl && /^https?:\/\//i.test(String(playUrl))) {
         const urlStr = String(playUrl);
         const isFlac = lxQ === "flac" || urlStr.indexOf(".flac") >= 0;
-        return {
+        const candidate = {
           url: urlStr,
           type: isFlac ? "flac" : "mp3",
           quality: isFlac ? "lossless" : lxQ === "128k" ? "standard" : "high"
         };
+        const h = extractHost(urlStr);
+        if (h && avoided[h]) {
+          if (!avoidedCandidate) avoidedCandidate = candidate;
+          continue;
+        }
+        return candidate;
       }
       if (data && (data.msg || data.message)) {
         lastErr = String(data.msg || data.message);
@@ -480,5 +545,6 @@ export async function stream({ id, quality, signal }) {
       if (e && e.message) lastErr = String(e.message);
     }
   }
-  throw new Error(lastErr);
+  if (avoidedCandidate) return avoidedCandidate;
+  throw fail("noStream", lastErr);
 }

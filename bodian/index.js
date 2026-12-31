@@ -1,4 +1,4 @@
-// Cloudy 1.5.5 upstream-compatible Bodian Music plugin
+// Cloudy upstream-compatible Bodian Music plugin (v1.3.0)
 
 const BD_API = "https://bd-api.kuwo.cn/api/";
 const LYRIC_API = "https://mlyric.kuwo.cn/mobi.s";
@@ -11,6 +11,18 @@ function emitAccountChanged() {
   if (host.emit && typeof host.emit === "function") {
     try { host.emit("accountChanged", null); } catch (_) {}
   }
+}
+
+function fail(code, message) {
+  const err = new Error(message);
+  if (code) err.code = code;
+  return err;
+}
+
+function withSizeSentinel(url) {
+  const u = String(url || "").trim();
+  if (!u || /\{size\}|%7bsize%7d/i.test(u)) return u;
+  return u + (u.indexOf("?") >= 0 ? "&_={size}" : "?_={size}");
 }
 
 function sleep(ms, signal) {
@@ -201,10 +213,17 @@ async function apiRequest(endpoint, params, opts, signal) {
 }
 
 function normalizeImageUrl(raw) {
-  const u = String(raw || "").trim();
+  let u = String(raw || "").trim();
   if (!u) return "";
-  const secure = u.startsWith("http://") ? "https://" + u.slice(7) : u;
-  return secure.replace(/\.webp(?=$|[?#])/i, ".jpg");
+  if (u.startsWith("//")) u = "https:" + u;
+  if (/^http:\/\//i.test(u)) u = "https://" + u.slice(7);
+  if (!/^https?:\/\//i.test(u)) return "";
+  u = u.replace(/%7bsize%7d|\{SIZE\}/gi, "{size}");
+  if (u.indexOf("{size}") >= 0) return u;
+  if (/\/star\/albumcover\/\d+\//i.test(u)) {
+    return u.replace(/\/star\/albumcover\/\d+\//i, "/star/albumcover/{size}/");
+  }
+  return withSizeSentinel(u);
 }
 
 function mapTrack(item) {
@@ -263,10 +282,12 @@ export async function signIn(arg) {
   if (!qrCode) {
     throw new Error("波点音乐没有返回登录二维码");
   }
-  host.signInPrompt({
-    qr: QR_CONTENT_PREFIX + "&id=" + encodeURIComponent(qrCode),
-    text: "请使用波点音乐 App 扫码登录"
-  });
+  if (!(signal && signal.aborted)) {
+    host.signInPrompt({
+      qr: QR_CONTENT_PREFIX + "&id=" + encodeURIComponent(qrCode),
+      text: "请使用波点音乐 App 扫码登录"
+    });
+  }
 
   for (let i = 0; i < 90; i++) {
     await sleep(1500, signal);
@@ -328,9 +349,9 @@ export async function signOut() {
   emitAccountChanged();
 }
 
-export async function action({ key }) {
+export async function action({ key, signal }) {
   if (key === "checkStatus") {
-    const acct = await account();
+    const acct = await account({ signal });
     const sess = await getSession();
     const status = await getLoginStatus();
     if (sess.uid && sess.token) {
@@ -341,46 +362,11 @@ export async function action({ key }) {
     }
     return "当前未登录" + (status ? " · " + status : "，可点击上方「登录」或填写 Cookie");
   }
-  if (key === "clearLogin") {
-    await signOut();
-    return "已退出登录并清除波点音乐凭据";
-  }
   return "";
 }
 
 export async function setSetting({ key, value }) {
   if (key === "checkStatus") {
-    return;
-  }
-  if (key === "clearLogin") {
-    await signOut();
-    return;
-  }
-  if (key === "webLogin") {
-    if (String(value) === "true") {
-      const res = await host.webSignIn({
-        url: "https://www.kuwo.cn/",
-        cookiesOf: "https://www.kuwo.cn/",
-        until: ["userid"],
-        userAgent: WEB_UA
-      });
-      if (!res || !res.cookie) {
-        throw new Error("未获取到酷我/波点网页登录 Cookie");
-      }
-      if (host.storage && typeof host.storage.remove === "function") {
-        try { await host.storage.remove("bodian_session"); } catch (_) {}
-      }
-      if (host.secrets && typeof host.secrets.set === "function") {
-        try { await host.secrets.set("cookie", res.cookie); } catch (_) {}
-      }
-      if (host.storage && typeof host.storage.set === "function") {
-        try { await host.storage.set("bodian_cookie", res.cookie); } catch (_) {}
-      }
-      await setLoginStatus("网页登录成功");
-      emitAccountChanged();
-    } else {
-      await signOut();
-    }
     return;
   }
   if (key === "cookie") {
@@ -437,7 +423,7 @@ export async function search({ query, kind, limit, offset, signal }) {
 
 export async function stream({ id, quality, signal }) {
   const musicId = String(id || "").replace(/^MUSIC_/, "").trim();
-  if (!musicId) throw new Error("缺少波点歌曲 ID");
+  if (!musicId) throw fail("noStream", "缺少波点歌曲 ID");
   const targetQ = String(quality || "high").toLowerCase();
   const brOrder = targetQ === "lossless"
     ? [{ br: "2000", format: "flac", q: "lossless" }, { br: "320", format: "mp3", q: "high" }, { br: "128", format: "mp3", q: "standard" }]
@@ -469,7 +455,7 @@ export async function stream({ id, quality, signal }) {
     } catch (_) {}
   }
 
-  throw new Error("波点音乐未能获取到完整可播放音频流");
+  throw fail("noStream", "波点音乐未能获取到完整可播放音频流");
 }
 
 function buildLrcFromList(list) {

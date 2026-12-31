@@ -1,4 +1,4 @@
-// Cloudy 1.5.5 upstream-compatible fnOS Music (飞牛音乐) plugin
+// Cloudy upstream-compatible fnOS Music (飞牛音乐) plugin (v1.3.0)
 // Protocol reference: Raduap/FN-Music-Apple (/music/api/v1)
 
 const SIGN_PREFIX = "NDzZTVxnRKP8Z0jXg1VAMonaG8akvh";
@@ -210,6 +210,12 @@ function emitAccountChanged() {
   }
 }
 
+function fail(code, message) {
+  const err = new Error(message);
+  if (code) err.code = code;
+  return err;
+}
+
 async function saveToken(tok) {
   const val = String(tok || "").trim();
   if (val) {
@@ -345,13 +351,16 @@ async function silentRelogin(base, signal) {
 
 async function apiCall(path, opts) {
   const base = await getServer();
-  if (!base) throw new Error("请先在插件设置中填写飞牛 NAS 地址");
+  if (!base) throw fail("setup", "请先在插件设置中填写飞牛 NAS 地址");
   let { json } = await rawCall(base, path, opts);
   if (json && Number(json.code) === 99999) {
     const ok = await silentRelogin(base, opts && opts.signal);
     if (ok) {
       ({ json } = await rawCall(base, path, opts));
     }
+  }
+  if (json && Number(json.code) === 99999) {
+    throw fail("signIn", json.msg || "飞牛音乐登录已过期，请重新登录");
   }
   if (!json || Number(json.code) !== 0) {
     throw new Error((json && json.msg) || "飞牛音乐接口请求失败");
@@ -364,10 +373,10 @@ function cleanCover(v) {
   return /^[a-z]+_/i.test(s) ? s : "";
 }
 
-function coverUrl(base, coverId, size) {
+function coverUrl(base, coverId) {
   const cid = cleanCover(coverId);
   if (!base || !cid) return "";
-  return base + "/api/v1/static/cover?" + toQuery({ coverId: cid, size: size || 600 });
+  return base + "/api/v1/static/cover?coverId=" + encodeURIComponent(cid) + "&size={size}";
 }
 
 function inferStreamType(codec, path) {
@@ -403,7 +412,7 @@ function mapTrack(base, j) {
     album: {
       id: albumId || undefined,
       name: String(album.name || ""),
-      imageUrl: coverUrl(base, coverId, 600)
+      imageUrl: coverUrl(base, coverId)
     },
     duration: Number(j.duration || 0)
   };
@@ -418,7 +427,7 @@ function mapAlbum(base, j) {
   return {
     id: String(j.guid),
     name: String(j.name || "未知专辑"),
-    imageUrl: coverUrl(base, j.coverId, 600),
+    imageUrl: coverUrl(base, j.coverId),
     artists,
     released: String(j.releaseDate || ""),
     trackCount: Number(j.trackCount || 0)
@@ -430,7 +439,7 @@ function mapArtist(base, j) {
   return {
     id: String(j.guid),
     name: String(j.name || "未知歌手"),
-    imageUrl: coverUrl(base, j.coverId, 500),
+    imageUrl: coverUrl(base, j.coverId),
     albumCount: Number(j.albumCount || 0),
     trackCount: Number(j.trackCount || 0)
   };
@@ -441,19 +450,24 @@ function mapPlaylist(base, j) {
   return {
     id: String(j.guid),
     name: String(j.name || "未命名歌单"),
-    imageUrl: coverUrl(base, j.coverId, 600),
+    imageUrl: coverUrl(base, j.coverId),
     trackCount: Number(j.trackCount || 0)
   };
 }
 
-async function signInByWeb(base) {
+async function signInByWeb(base, signal) {
+  if (signal && signal.aborted) {
+    throw new Error("登录已取消");
+  }
   if (!base.startsWith("https://")) {
-    throw new Error("网页登录仅支持 HTTPS 地址，局域网 HTTP 请填写用户名与密码");
+    throw fail("setup", "网页登录仅支持 HTTPS 地址，局域网 HTTP 请填写用户名与密码");
   }
   await setLoginStatus("正在打开飞牛音乐网页登录窗口...");
-  host.signInPrompt({
-    text: "请在弹出的网页窗口中登录飞牛音乐（支持 fnOS NAS OAuth）"
-  });
+  if (!(signal && signal.aborted)) {
+    host.signInPrompt({
+      text: "请在弹出的网页窗口中登录飞牛音乐（支持 fnOS NAS OAuth）"
+    });
+  }
   const res = await host.webSignIn({
     url: base + "/",
     cookiesOf: base + "/api/v1/user/info",
@@ -465,7 +479,7 @@ async function signInByWeb(base) {
   const tok = m && m[1] ? String(m[1]).trim() : "";
   if (!tok) {
     await setLoginStatus("网页窗口登录失败：未获取到 music-token");
-    throw new Error("未获取到飞牛 music-token");
+    throw fail("signIn", "未获取到飞牛 music-token");
   }
   await saveToken(tok);
   await setLoginStatus("已登录 [网页窗口]");
@@ -495,14 +509,14 @@ export async function signIn(arg) {
   const base = await getServer();
   if (!base) {
     await setLoginStatus("登录失败：请先填写飞牛 NAS 地址");
-    throw new Error("请先在插件设置填写飞牛 NAS 地址");
+    throw fail("setup", "请先在插件设置填写飞牛 NAS 地址");
   }
   const username = await getSettingSafe("username");
   const password = await getSettingSafe("password");
   if (username && password) {
     return await passwordLogin(base, username, password, signal);
   }
-  return await signInByWeb(base);
+  return await signInByWeb(base, signal);
 }
 
 export async function signOut() {
@@ -524,7 +538,7 @@ export async function signOut() {
   emitAccountChanged();
 }
 
-export async function action({ key }) {
+export async function action({ key, signal }) {
   if (key === "checkStatus") {
     const server = await getServer();
     const acct = await account();
@@ -537,11 +551,11 @@ export async function action({ key }) {
   if (key === "testConnection") {
     const base = await getServer();
     if (!base) {
-      throw new Error("请先填写飞牛 NAS 服务地址");
+      throw fail("setup", "请先填写飞牛 NAS 服务地址");
     }
     const start = Date.now();
     const tok = await getToken();
-    const { status, json } = await rawCall(base, "/api/v1/user/info", { method: "GET", token: tok });
+    const { status, json } = await rawCall(base, "/api/v1/user/info", { method: "GET", token: tok, signal });
     const ms = Date.now() - start;
     if (!json) {
       throw new Error("无法解析响应（HTTP " + status + "，" + ms + "ms）");
@@ -556,41 +570,11 @@ export async function action({ key }) {
     }
     return "服务可达（" + ms + "ms），返回：" + String(json.msg || ("code " + json.code));
   }
-  if (key === "clearLogin") {
-    await signOut();
-    return "已退出登录并清除飞牛音乐凭据";
-  }
   return "";
 }
 
 export async function setSetting({ key, value }) {
   if (key === "checkStatus") {
-    return;
-  }
-  if (key === "clearLogin") {
-    await signOut();
-    return;
-  }
-  if (key === "webLogin") {
-    if (String(value) === "true") {
-      const base = await getServer();
-      if (!base) {
-        throw new Error("请先填写飞牛 NAS 地址并保存");
-      }
-      const username = await getSettingSafe("username");
-      const password = await getSettingSafe("password");
-      if (username && password) {
-        await passwordLogin(base, username, password, null);
-        return;
-      }
-      if (base.startsWith("https://")) {
-        signInByWeb(base).catch((e) => console.warn("fnos webSignIn:", e && e.message ? e.message : e));
-        return;
-      }
-      throw new Error("请先填写飞牛音乐用户名与密码（或填入 HTTPS NAS 地址使用网页登录）");
-    } else {
-      await signOut();
-    }
     return;
   }
   if (key === "token") {
@@ -654,9 +638,9 @@ export async function search({ query, kind, limit, offset, signal }) {
 
 export async function stream({ id, quality, signal }) {
   const trackId = String(id || "").trim();
-  if (!trackId) throw new Error("缺少飞牛曲目 guid");
+  if (!trackId) throw fail("noStream", "缺少飞牛曲目 guid");
   const base = await getServer();
-  if (!base) throw new Error("请先在插件设置填写飞牛 NAS 地址");
+  if (!base) throw fail("setup", "请先在插件设置填写飞牛 NAS 地址");
 
   let tok = await getToken();
   if (!tok) {

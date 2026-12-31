@@ -1,7 +1,7 @@
 {
   "id": "lx",
   "name": "洛雪自定义音源",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "main": "index.js",
   "description": "Cloudy 洛雪 HTTP 自定义音源插件（按动态域名授权，支持脚本导入与接口测速）",
   "author": "ysq-06",

@@ -1,4 +1,4 @@
-// Cloudy upstream-compatible QQ Music plugin (v1.3.0)
+// Cloudy upstream-compatible QQ Music plugin (v1.3.1)
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const MUSICU_URL = "https://u.y.qq.com/cgi-bin/musicu.fcg";
@@ -75,22 +75,179 @@ const QUALITY_PROFILES = {
     { prefix: "AI00", ext: "flac", q: "hires", type: "flac" },
     { prefix: "F000", ext: "flac", q: "lossless", type: "flac" },
     { prefix: "M800", ext: "mp3", q: "high", type: "mp3" },
-    { prefix: "M500", ext: "mp3", q: "standard", type: "mp3" }
+    { prefix: "M500", ext: "mp3", q: "standard", type: "mp3" },
+    { prefix: "C400", ext: "m4a", q: "standard", type: "m4a", windowsOnly: true }
   ],
   lossless: [
     { prefix: "F000", ext: "flac", q: "lossless", type: "flac" },
     { prefix: "M800", ext: "mp3", q: "high", type: "mp3" },
-    { prefix: "M500", ext: "mp3", q: "standard", type: "mp3" }
+    { prefix: "M500", ext: "mp3", q: "standard", type: "mp3" },
+    { prefix: "C400", ext: "m4a", q: "standard", type: "m4a", windowsOnly: true }
   ],
   high: [
     { prefix: "M800", ext: "mp3", q: "high", type: "mp3" },
-    { prefix: "M500", ext: "mp3", q: "standard", type: "mp3" }
+    { prefix: "M500", ext: "mp3", q: "standard", type: "mp3" },
+    { prefix: "C400", ext: "m4a", q: "standard", type: "m4a", windowsOnly: true }
   ],
   standard: [
     { prefix: "M500", ext: "mp3", q: "standard", type: "mp3" },
-    { prefix: "C400", ext: "m4a", q: "standard", type: "m4a" }
+    { prefix: "C400", ext: "m4a", q: "standard", type: "m4a", windowsOnly: true }
   ]
 };
+
+const ZZC_PART1_INDEXES = [23, 14, 6, 36, 16, 7, 19];
+const ZZC_PART2_INDEXES = [16, 1, 32, 12, 19, 27, 8, 5];
+const ZZC_SCRAMBLE = [89, 39, 179, 150, 218, 82, 58, 252, 177, 52, 186, 123, 120, 64, 242, 133, 143, 161, 121, 179];
+
+function encodeUtf8Bytes(str) {
+  const s = String(str || "");
+  const bytes = [];
+  for (let i = 0; i < s.length; i++) {
+    let code = s.charCodeAt(i);
+    if (code < 0x80) {
+      bytes.push(code);
+    } else if (code < 0x800) {
+      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < s.length) {
+      const low = s.charCodeAt(++i);
+      const cp = 0x10000 + (((code - 0xd800) << 10) | (low - 0xdc00));
+      bytes.push(
+        0xf0 | (cp >> 18),
+        0x80 | ((cp >> 12) & 0x3f),
+        0x80 | ((cp >> 6) & 0x3f),
+        0x80 | (cp & 0x3f)
+      );
+    } else {
+      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    }
+  }
+  return bytes;
+}
+
+function sha1HexUpper(str) {
+  const bytes = encodeUtf8Bytes(str);
+  const bitLen = bytes.length * 8;
+  bytes.push(0x80);
+  while ((bytes.length % 64) !== 56) bytes.push(0);
+  const hi = Math.floor(bitLen / 0x100000000);
+  const lo = bitLen >>> 0;
+  bytes.push((hi >>> 24) & 0xff, (hi >>> 16) & 0xff, (hi >>> 8) & 0xff, hi & 0xff);
+  bytes.push((lo >>> 24) & 0xff, (lo >>> 16) & 0xff, (lo >>> 8) & 0xff, lo & 0xff);
+
+  let h0 = 0x67452301;
+  let h1 = 0xefcdab89;
+  let h2 = 0x98badcfe;
+  let h3 = 0x10325476;
+  let h4 = 0xc3d2e1f0;
+  const w = new Array(80);
+  const rotl = (x, n) => ((x << n) | (x >>> (32 - n))) >>> 0;
+
+  for (let off = 0; off < bytes.length; off += 64) {
+    for (let i = 0; i < 16; i++) {
+      const j = off + i * 4;
+      w[i] = ((bytes[j] << 24) | (bytes[j + 1] << 16) | (bytes[j + 2] << 8) | bytes[j + 3]) >>> 0;
+    }
+    for (let i = 16; i < 80; i++) {
+      w[i] = rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4;
+    for (let i = 0; i < 80; i++) {
+      let f, k;
+      if (i < 20) {
+        f = ((b & c) | ((~b) & d)) >>> 0;
+        k = 0x5a827999;
+      } else if (i < 40) {
+        f = (b ^ c ^ d) >>> 0;
+        k = 0x6ed9eba1;
+      } else if (i < 60) {
+        f = ((b & c) | (b & d) | (c & d)) >>> 0;
+        k = 0x8f1bbcdc;
+      } else {
+        f = (b ^ c ^ d) >>> 0;
+        k = 0xca62c1d6;
+      }
+      const temp = (rotl(a, 5) + f + e + k + w[i]) >>> 0;
+      e = d; d = c; c = rotl(b, 30); b = a; a = temp;
+    }
+    h0 = (h0 + a) >>> 0;
+    h1 = (h1 + b) >>> 0;
+    h2 = (h2 + c) >>> 0;
+    h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0;
+  }
+  const hex = (n) => ("00000000" + n.toString(16)).slice(-8);
+  return (hex(h0) + hex(h1) + hex(h2) + hex(h3) + hex(h4)).toUpperCase();
+}
+
+function zzcSign(payload) {
+  const h = sha1HexUpper(payload);
+  let p1 = "";
+  for (let i = 0; i < ZZC_PART1_INDEXES.length; i++) p1 += h.charAt(ZZC_PART1_INDEXES[i]);
+  let p2 = "";
+  for (let i = 0; i < ZZC_PART2_INDEXES.length; i++) p2 += h.charAt(ZZC_PART2_INDEXES[i]);
+  const raw = new Array(ZZC_SCRAMBLE.length);
+  for (let i = 0; i < ZZC_SCRAMBLE.length; i++) {
+    raw[i] = ZZC_SCRAMBLE[i] ^ parseInt(h.slice(i * 2, i * 2 + 2), 16);
+  }
+  const enc = bytesToBase64(raw).replace(/[/\\+=]/g, "");
+  return ("zzc" + p1 + enc + p2).toLowerCase();
+}
+
+function extractCredentials(cookie) {
+  const rawUin = parseCookieField(cookie, "uin")
+    || parseCookieField(cookie, "qqmusic_uin")
+    || parseCookieField(cookie, "p_uin")
+    || parseCookieField(cookie, "wxuin");
+  const uin = cleanNumericQQ(rawUin) || "0";
+  const key = parseCookieField(cookie, "qqmusic_key") || parseCookieField(cookie, "qm_keyst");
+  const loginType = parseCookieField(cookie, "tmeLoginType");
+  return { uin, key, loginType };
+}
+
+function buildVkeyCookie(creds) {
+  if (!creds || !creds.key || !creds.uin || creds.uin === "0") return "";
+  let out = "uin=o" + creds.uin + "; qqmusic_uin=o" + creds.uin + "; qm_keyst=" + creds.key + "; qqmusic_key=" + creds.key;
+  if (creds.loginType) out += "; tmeLoginType=" + creds.loginType;
+  return out;
+}
+
+function isEncryptedOrTrialPurl(purl) {
+  const s = String(purl || "").trim();
+  if (!s) return true;
+  const upper = s.toUpperCase();
+  if (upper.indexOf("RS01") >= 0 || upper.indexOf("RS02") >= 0) return true;
+  return /\.(?:mflac|mgg|qmc\w*)(?:$|\?)/i.test(s);
+}
+
+function inferStreamType(purl, fallbackType) {
+  const path = String(purl || "").split("?")[0].split("#")[0].toLowerCase();
+  if (path.endsWith(".flac")) return "flac";
+  if (path.endsWith(".mp3")) return "mp3";
+  if (path.endsWith(".m4a")) return "m4a";
+  if (path.endsWith(".ogg")) return "ogg";
+  return fallbackType || "mp3";
+}
+
+async function isPlainFlac(url, signal) {
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        "Referer": "https://y.qq.com/",
+        "User-Agent": UA,
+        "Range": "bytes=0-3"
+      },
+      signal
+    });
+    if (res.status !== 200 && res.status !== 206) return false;
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    return bytes.length >= 4 && bytes[0] === 0x66 && bytes[1] === 0x4c && bytes[2] === 0x61 && bytes[3] === 0x43;
+  } catch (e) {
+    if (signal && signal.aborted) throw e;
+    return false;
+  }
+}
 
 const B64_ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -683,7 +840,7 @@ async function pollWeChatQR(uuid, signal, gen) {
         await setLoginStatus("微信扫码登录失败：" + msg);
         throw new Error(msg);
       }
-      const cookieStr = "uin=" + id + "; qm_keyst=" + musickey + "; qqmusic_key=" + musickey + "; tmeLoginType=" + loginType;
+      const cookieStr = "uin=o" + cleanNumericQQ(id) + "; qqmusic_uin=o" + cleanNumericQQ(id) + "; qm_keyst=" + musickey + "; qqmusic_key=" + musickey + "; tmeLoginType=" + loginType;
       if (gen !== bgLoginGen || (signal && signal.aborted)) {
         throw new Error("登录已取消");
       }
@@ -733,7 +890,7 @@ async function signInByWeb(signal) {
     const res = await host.webSignIn({
       url: "https://y.qq.com/",
       cookiesOf: "https://u.y.qq.com/",
-      until: ["qqmusic_key", "uin"],
+      until: ["qqmusic_key"],
       userAgent: UA
     });
     if (!res || !res.cookie) {
@@ -1029,7 +1186,7 @@ async function finishQQExchange(channelLabel, comm, reqObj, defaultLoginType, si
     await setLoginStatus(channelLabel + "失败：" + msg);
     throw new Error(msg);
   }
-  const cookieStr = "uin=" + id + "; qm_keyst=" + musickey + "; qqmusic_key=" + musickey + "; tmeLoginType=" + loginType;
+  const cookieStr = "uin=o" + cleanNumericQQ(id) + "; qqmusic_uin=o" + cleanNumericQQ(id) + "; qm_keyst=" + musickey + "; qqmusic_key=" + musickey + "; tmeLoginType=" + loginType;
   if (gen !== bgLoginGen || (signal && signal.aborted)) throw new Error("登录已取消");
   await saveCookie(cookieStr);
   lastProfileAttemptUin = cleanNumericQQ(id);
@@ -1207,14 +1364,36 @@ export async function action({ key, signal }) {
   if (key === "checkStatus") {
     const acct = await account({ signal });
     const cookie = await getCookie();
+    const creds = extractCredentials(cookie);
     const status = await getLoginStatus();
-    if (acct) {
-      return "已登录：" + acct.name + "（ID: " + acct.id + "）" + (status ? " · " + status : "");
+    if (!cookie) {
+      return "当前未登录" + (status ? " · " + status : "，可点击上方「登录」或填写 Cookie");
     }
-    if (cookie) {
-      return "Cookie 不完整：缺少 uin 或 qqmusic_key" + (status ? " · " + status : "");
+    if (!creds.key || creds.uin === "0") {
+      return "Cookie 不完整：缺少 " + (creds.uin === "0" ? "uin" : "qqmusic_key") + (status ? " · " + status : "");
     }
-    return "当前未登录" + (status ? " · " + status : "，可点击上方「登录」或填写 Cookie");
+    let pingInfo = "";
+    try {
+      const gtk = hash33(creds.key);
+      const res = await fetch(MUSICU_URL, {
+        method: "POST",
+        headers: buildHeaders(buildVkeyCookie(creds) || cookie, { "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          comm: { uin: creds.uin, authst: creds.key, format: "json", ct: 24, cv: 4747474, g_tk: gtk },
+          req_0: { module: "music.UserInfo.userInfoServer", method: "GetLoginUserInfo", param: {} }
+        }),
+        signal
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const code = data && data.req_0 ? Number(data.req_0.code) : -1;
+        if (code === 0) pingInfo = " · 会话有效";
+        else if (code === 1000) pingInfo = " · 登录凭据已失效（code 1000），请重新扫码登录";
+        else pingInfo = " · 校验返回 code " + code;
+      }
+    } catch (_) {}
+    const who = acct ? (acct.name + "（ID: " + acct.id + "）") : ("QQ " + creds.uin);
+    return "已登录：" + who + pingInfo + (status ? " · " + status : "");
   }
   return "";
 }
@@ -1474,41 +1653,78 @@ export async function stream({ id, quality, avoid, signal }) {
   let targetQ = String(quality || "").toLowerCase();
   const profile = QUALITY_PROFILES[targetQ] || QUALITY_PROFILES.high;
   const cookie = await getCookie();
+  const creds = extractCredentials(cookie);
+  const vkeyCookie = buildVkeyCookie(creds);
   const guid = String(Math.floor(Math.random() * 9000000000) + 1000000000);
-  const rawUin = parseCookieField(cookie, "uin") || "0";
-  const uin = rawUin.replace(/^o0*/i, "") || "0";
+  const isNonWindows = Boolean(host.platform && host.platform !== "windows");
+  let authExpired = false;
 
   for (let i = 0; i < profile.length; i++) {
     const spec = profile[i];
+    if (spec.windowsOnly && isNonWindows) continue;
     const filename = spec.prefix + songmid + mediaMid + "." + spec.ext;
-    const data = await musicu({
+    const comm = { uin: creds.uin, format: "json", ct: 24, cv: 0 };
+    if (creds.key) comm.authst = creds.key;
+    const payload = {
+      comm,
       req_0: {
         module: "vkey.GetVkeyServer",
         method: "CgiGetVkey",
         param: {
-          filename: [filename],
           guid,
           songmid: [songmid],
           songtype: [0],
-          uin,
+          uin: creds.uin,
           loginflag: 1,
-          platform: "20"
+          platform: "20",
+          filename: [filename]
         }
       }
-    }, signal, STREAM_URL, { ct: 24, cv: 0 });
-
+    };
+    const raw = JSON.stringify(payload);
+    const sig = zzcSign(raw);
+    const reqUrl = STREAM_URL + "?" + toQuery({
+      sign: sig,
+      format: "json",
+      inCharset: "utf8",
+      outCharset: "utf-8",
+      data: raw
+    });
+    const reqHeaders = { "Referer": "https://y.qq.com/", "User-Agent": UA };
+    if (vkeyCookie) reqHeaders["Cookie"] = vkeyCookie;
+    const res = await fetch(reqUrl, {
+      method: "GET",
+      headers: reqHeaders,
+      signal
+    });
+    if (!res.ok) continue;
+    const data = await res.json();
+    if (Number(data && data.code) === 1000 || (data && data.req_0 && Number(data.req_0.code) === 1000)) {
+      authExpired = true;
+      break;
+    }
     const info = data && data.req_0 && data.req_0.data && Array.isArray(data.req_0.data.midurlinfo) ? data.req_0.data.midurlinfo[0] : null;
     const rawSips = data && data.req_0 && data.req_0.data && Array.isArray(data.req_0.data.sip) ? data.req_0.data.sip : [];
     const sips = orderSipByAvoid(rawSips, avoid);
-    const purl = info && info.purl ? String(info.purl) : "";
-    const upperPurl = purl.toUpperCase();
-    if (purl && !upperPurl.includes("RS01") && !upperPurl.includes("RS02")) {
-      const sip = sips[0];
-      const base = sip.endsWith("/") ? sip : sip + "/";
+    const purl = info && info.purl ? String(info.purl).trim() : "";
+    if (!purl || isEncryptedOrTrialPurl(purl)) continue;
+    const actualType = inferStreamType(purl, spec.type);
+    if (actualType === "m4a" && isNonWindows) continue;
+    const outQuality = actualType === "flac"
+      ? spec.q
+      : (actualType === "mp3" && spec.prefix === "M800" ? "high" : "standard");
+
+    for (let j = 0; j < sips.length; j++) {
+      const base = sips[j].endsWith("/") ? sips[j] : sips[j] + "/";
+      const fullUrl = base + purl.replace(/^\/+/, "");
+      if (actualType === "flac") {
+        const plain = await isPlainFlac(fullUrl, signal);
+        if (!plain) continue;
+      }
       return {
-        url: base + purl.replace(/^\/+/, ""),
-        type: spec.type,
-        quality: spec.q,
+        url: fullUrl,
+        type: actualType,
+        quality: outQuality,
         headers: {
           "Referer": "https://y.qq.com/",
           "User-Agent": UA
@@ -1516,7 +1732,13 @@ export async function stream({ id, quality, avoid, signal }) {
       };
     }
   }
-  throw fail("noStream", "QQ 音乐未能获取到可播放音频地址（可能需要有效 VIP Cookie）");
+  if (!creds.key || creds.uin === "0") {
+    throw fail("signIn", "请先登录 QQ 音乐账号（绿钻 VIP 曲目需要登录）");
+  }
+  if (authExpired) {
+    throw fail("signIn", "QQ 音乐登录凭据已失效（code 1000），请重新扫码登录");
+  }
+  throw fail("noCopyright", "QQ 音乐未返回可播放的完整音频地址（请确认当前账号绿钻状态及登录未过期）");
 }
 
 export async function lyrics({ id, signal }) {

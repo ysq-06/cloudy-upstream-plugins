@@ -20,7 +20,7 @@
 
 | 目录 | ID | 独立仓库（GitHub / Gitee） | 发行包 | 主要适配点 |
 | --- | --- | --- | --- | --- |
-| `qq/` | `qq` | [GH](https://github.com/ysq-06/cloudy-upstream-plugin-qq) / [Gitee](https://gitee.com/shuoqi628/cloudy-upstream-plugin-qq) | `cloudy-plugin-qq-v1.3.0.zip` | 封面升级 `T002R800x800M000` 并优先 `album.pmid` + `{size}` 哨兵；新增 `qpic.y.qq.com`/`p.qpic.cn`/`*.qlogo.cn` 图片头规则；`playlist()` 切换 `musicu` `uniform_get_Dissinfo` 主接口（兼容旧 CGI 回退）；`lossless`/`hires` 增加绿钻 VIP 标签（不锁播）；支持 `avoid` 选 `sip` 与微信 `scanned: true` |
+| `qq/` | `qq` | [GH](https://github.com/ysq-06/cloudy-upstream-plugin-qq) / [Gitee](https://gitee.com/shuoqi628/cloudy-upstream-plugin-qq) | `cloudy-plugin-qq-v1.3.1.zip` | `v1.3.1` 修复绿钻 VIP 播放：`CgiGetVkey` 改为 `zzc` 签名 `GET`、补齐 4 键登录 Cookie、FLAC `fLaC` 头校验失败自动降级 MP3、区分 `code 1000` 登录失效；封面 `T002R800x800M000` / 歌手 `500×500` 与 `uniform_get_Dissinfo` 歌单 |
 | `kugou/` | `kugou` | [GH](https://github.com/ysq-06/cloudy-upstream-plugin-kugou) / [Gitee](https://gitee.com/shuoqi628/cloudy-upstream-plugin-kugou) | `cloudy-plugin-kugou-v1.3.0.zip` | 保留原生 `/stdmusic/{size}/` 动态尺寸并补读 `trans_param.union_cover`；支持 `avoid` 避让坏 CDN；错误码与 `signal` 规范化 |
 | `bodian/` | `bodian` | [GH](https://github.com/ysq-06/cloudy-upstream-plugin-bodian) / [Gitee](https://gitee.com/shuoqi628/cloudy-upstream-plugin-bodian) | `cloudy-plugin-bodian-v1.3.0.zip` | 移除盲改 `.webp -> .jpg`（上游已原生解码 WebP）；改用酷我 `/star/albumcover/{size}/` 动态尺寸；错误码与 `signal` 规范化 |
 | `bilibili/` | `bilibili` | [GH](https://github.com/ysq-06/cloudy-upstream-plugin-bilibili) / [Gitee](https://gitee.com/shuoqi628/cloudy-upstream-plugin-bilibili) | `cloudy-plugin-bilibili-v1.3.0.zip` | `hdslb.com/bfs/` 图片附加 `@{size}w_{size}h_1c.jpg` 并与字幕 URL 规范化分离；风控返回 `rateLimited`；`stream` 汇总 `backupUrl` 并避让 `avoid` |
